@@ -3,7 +3,7 @@ import argparse
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Songbook Cleaner desktop app")
+    parser = argparse.ArgumentParser(description="Scan Page Cleaner desktop app")
     parser.add_argument("--cli", action="store_true", help="Run the headless PDF cleanup CLI")
     args, remaining = parser.parse_known_args()
     if args.cli:

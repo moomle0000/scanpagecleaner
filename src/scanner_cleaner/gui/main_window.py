@@ -23,7 +23,7 @@ class MainWindow(ctk.CTk):
     """Top-level UI; delegates image processing and batch work to core/worker."""
     def __init__(self):
         super().__init__()
-        self.title("Songbook Cleaner")
+        self.title("Scan Page Cleaner")
         self.geometry("1280x880")
         self.minsize(1050, 720)
         ctk.set_appearance_mode("System")
@@ -39,7 +39,7 @@ class MainWindow(ctk.CTk):
 
     def _build_layout(self):
         header = ctk.CTkFrame(self, corner_radius=0); header.grid(row=0, column=0, sticky="ew")
-        ctk.CTkLabel(header, text="Songbook Cleaner", font=ctk.CTkFont(size=25, weight="bold")).pack(side="left", padx=20, pady=14)
+        ctk.CTkLabel(header, text="Scan Page Cleaner", font=ctk.CTkFont(size=25, weight="bold")).pack(side="left", padx=20, pady=14)
         ctk.CTkLabel(header, text="Clean scans safely. Export one print-ready PDF.", text_color=("#64748b", "#94a3b8")).pack(side="left", padx=10)
         workspace = ctk.CTkFrame(self, fg_color="transparent"); workspace.grid(row=1, column=0, sticky="nsew", padx=14, pady=12)
         workspace.grid_columnconfigure(0, weight=0, minsize=350); workspace.grid_columnconfigure(1, weight=1); workspace.grid_rowconfigure(0, weight=1)
@@ -132,7 +132,7 @@ class MainWindow(ctk.CTk):
                 elif kind == "compute":
                     _, backend, device, note = event
                     self.active_compute = (backend, device)
-                    self._update_compute_label()
+                    self._update_compute_label(selected=True)
                     if note: self.progress_panel.append(note)
                 elif kind == "compute_workers":
                     self.compute_workers = event[1]
@@ -159,11 +159,13 @@ class MainWindow(ctk.CTk):
             pass
         self.after(100, self._poll_events)
 
-    def _update_compute_label(self) -> None:
+    def _update_compute_label(self, selected: bool = False) -> None:
         """Show the selected active device and effective page-worker count."""
         backend, device = self.active_compute
         if backend == "CPU":
             label = f"Active: CPU ({self.compute_workers} workers)"
+        elif selected:
+            label = f"Selected: {device} ({backend}); waiting for first accelerated operation"
         else:
             label = f"Active: {device} ({backend})"
         self.progress_panel.compute_status.set(label)

@@ -37,7 +37,7 @@ class ProcessingWorker(threading.Thread):
         return self.cancel_event.is_set()
 
     def run(self) -> None:
-        temporary = tempfile.mkdtemp(prefix="songbook-cleaner-")
+        temporary = tempfile.mkdtemp(prefix="scan-page-cleaner-")
         started = time.monotonic()
         try:
             compute = configure_backend(self.settings.compute_backend)

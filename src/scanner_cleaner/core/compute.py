@@ -14,6 +14,7 @@ _lock = threading.RLock()
 _active_backend = "cpu"
 _active_device = "CPU"
 _opencl_detected_device = ""
+_opencl_operation_succeeded = False
 
 
 @dataclass(frozen=True)
@@ -60,7 +61,7 @@ def detect_hardware() -> ComputeInfo:
 
 def configure_backend(requested: str) -> ComputeInfo:
     """Select a runtime backend; auto follows measured CPU-first performance."""
-    global _active_backend, _active_device
+    global _active_backend, _active_device, _opencl_operation_succeeded
     hardware = detect_hardware()
     note = ""
     selected = "CPU"
@@ -82,6 +83,7 @@ def configure_backend(requested: str) -> ComputeInfo:
 
     with _lock:
         _active_backend, _active_device = selected, device_label
+        _opencl_operation_succeeded = False
         try:
             cv2.ocl.setUseOpenCL(selected == "OpenCL")
             if selected == "OpenCL" and not cv2.ocl.useOpenCL():
@@ -105,20 +107,26 @@ def opencl_enabled() -> bool:
 def active_backend() -> tuple[str, str]:
     """Return the backend/device currently active after any runtime fallback."""
     with _lock:
+        if _active_backend == "OpenCL" and not _opencl_operation_succeeded:
+            return "CPU", "CPU"
         return _active_backend, _active_device
 
 
 def run_opencl_or_cpu(operation: Callable[[], T], fallback: Callable[[], T]) -> T:
     """Run an OpenCL operation and retry the untouched CPU implementation on driver errors."""
-    global _active_backend, _active_device
+    global _active_backend, _active_device, _opencl_operation_succeeded
     if not opencl_enabled():
         return fallback()
     try:
-        return operation()
+        result = operation()
+        with _lock:
+            _opencl_operation_succeeded = True
+        return result
     except (cv2.error, RuntimeError, MemoryError) as error:
         logger.warning("OpenCL operation failed; retrying on CPU: %s", error)
         with _lock:
             _active_backend, _active_device = "CPU", "CPU"
+            _opencl_operation_succeeded = False
             try:
                 cv2.ocl.setUseOpenCL(False)
             except (cv2.error, AttributeError):

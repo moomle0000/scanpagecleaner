@@ -4,13 +4,15 @@ import numpy as np
 
 from .compute import opencl_enabled, run_opencl_or_cpu
 
+DESKEW_SAMPLE_MAX_DIMENSION = 1800  # Preserve the established Hough sampling scale and angle accuracy.
+
 
 def deskew(image: np.ndarray, max_angle: float = 4.0) -> tuple[np.ndarray, float]:
     """Detect a robust median skew angle and rotate with white border fill."""
     height, width = image.shape
     if min(height, width) < 100:
         return image, 0.0
-    scale = min(1.0, 1800 / max(height, width))
+    scale = min(1.0, DESKEW_SAMPLE_MAX_DIMENSION / max(height, width))
     if scale < 1 and opencl_enabled():
         sample = run_opencl_or_cpu(
             lambda: cv2.resize(cv2.UMat(image), None, fx=scale, fy=scale,
