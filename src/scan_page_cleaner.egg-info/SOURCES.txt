@@ -14,6 +14,7 @@ src/scanner_cleaner/config/settings.py
 src/scanner_cleaner/core/__init__.py
 src/scanner_cleaner/core/background.py
 src/scanner_cleaner/core/blemish_removal.py
+src/scanner_cleaner/core/compute.py
 src/scanner_cleaner/core/crop.py
 src/scanner_cleaner/core/deskew.py
 src/scanner_cleaner/core/edge_removal.py
@@ -31,3 +32,5 @@ src/scanner_cleaner/gui/panels/steps_panel.py
 src/scanner_cleaner/io/__init__.py
 src/scanner_cleaner/io/image_io.py
 src/scanner_cleaner/io/pdf_io.py
+tests/test_compute.py
+tests/test_io_smoke.py

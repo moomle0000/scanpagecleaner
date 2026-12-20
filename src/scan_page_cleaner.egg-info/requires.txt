@@ -4,3 +4,6 @@ pymupdf>=1.23
 img2pdf>=0.5
 customtkinter>=5.2
 pillow>=10
+
+[cuda]
+cupy-cuda13x[ctk]>=14

@@ -12,6 +12,10 @@ dependencies = [
   "pillow>=10",
 ]
 
+[project.optional-dependencies]
+# NVIDIA CUDA acceleration via CuPy; bundles the CUDA runtime/NVRTC, needs only the NVIDIA driver.
+cuda = ["cupy-cuda13x[ctk]>=14"]
+
 [project.scripts]
 scan-page-cleaner = "scanner_cleaner.gui.main:main"
 

@@ -1,6 +1,7 @@
 """Ordered stage checklist and live status labels."""
 import customtkinter as ctk
 
+from scanner_cleaner.core.page_layout import LAYOUT_STEP
 from scanner_cleaner.core.pipeline import STEP_NAMES
 
 
@@ -9,7 +10,7 @@ class StepsPanel(ctk.CTkFrame):
         super().__init__(master)
         ctk.CTkLabel(self, text="ORDERED PIPELINE", font=ctk.CTkFont(weight="bold")).pack(anchor="w", padx=10, pady=7)
         self.labels = {}
-        for name in ["Load Input / Extract PDF Pages", *STEP_NAMES, "Export Final PDF"]:
+        for name in ["Load Input / Extract PDF Pages", *STEP_NAMES, LAYOUT_STEP, "Export Final PDF"]:
             row = ctk.CTkFrame(self, fg_color="transparent"); row.pack(fill="x", padx=5, pady=2)
             ctk.CTkLabel(row, text=name, anchor="w", wraplength=240, justify="left").pack(side="left", fill="x", expand=True)
             status = ctk.CTkLabel(row, text="Pending", width=58); status.pack(side="right")

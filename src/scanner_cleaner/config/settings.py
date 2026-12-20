@@ -27,6 +27,8 @@ class PipelineSettings:
     padding: int = 35  # Safety margin around detected content, in source pixels.
     edge_zone_x: float = 0.14  # Side region eligible for detached scanner-bar cleanup.
     edge_zone_y: float = 0.035  # Top/bottom region eligible for streak cleanup.
+    remove_blank_pages: bool = True  # Leave out pages that are essentially empty.
+    blank_page_max_coverage: float = 0.04  # Blank = content blocks cover < 4% of the page (>= 96% empty).
     compute_backend: Literal["auto", "opencl", "cuda", "cpu"] = "auto"
     max_workers: int = 0  # 0 selects a conservative worker count from available CPU cores.
 
@@ -36,6 +38,8 @@ class PipelineSettings:
             raise ValueError(f"Unsupported compute backend: {self.compute_backend}")
         if self.max_workers < 0:
             raise ValueError("max_workers must be 0 (automatic) or a positive integer")
+        if not 0.0 <= self.blank_page_max_coverage < 1.0:
+            raise ValueError("blank_page_max_coverage must be in [0, 1)")
 
     def to_dict(self) -> dict:
         return asdict(self)

@@ -45,12 +45,15 @@ class SettingsPanel(ctk.CTkFrame):
         self.denoise = ctk.BooleanVar(value=False); self.sharpen = ctk.BooleanVar(value=False); self.sauvola = ctk.BooleanVar(value=False)
         for title, variable in (("Gentle denoise", self.denoise), ("Subtle ink sharpening", self.sharpen), ("Adaptive B&W (Sauvola)", self.sauvola)):
             ctk.CTkCheckBox(self, text=title, variable=variable).pack(anchor="w", padx=10, pady=2)
+        self.remove_blank = ctk.BooleanVar(value=self.settings.remove_blank_pages)
+        ctk.CTkCheckBox(self, text="Remove blank pages (≥96% empty)", variable=self.remove_blank).pack(anchor="w", padx=10, pady=2)
 
     def _select_preset(self, name):
         self.settings = PRESETS[name]
         for label, field in STAGE_FIELDS.items(): self.stage_vars[label].set(getattr(self.settings, field))
         self.speck.set(self.settings.speck_sensitivity)
         self.denoise.set(self.settings.denoise); self.sharpen.set(self.settings.sharpen); self.sauvola.set(self.settings.sauvola)
+        self.remove_blank.set(self.settings.remove_blank_pages)
 
     def current_settings(self) -> PipelineSettings:
         values = self.settings.to_dict()
@@ -62,7 +65,8 @@ class SettingsPanel(ctk.CTkFrame):
             values["max_workers"] = 0
         for label, field in STAGE_FIELDS.items(): values[field] = bool(self.stage_vars[label].get())
         values.update(speck_sensitivity=int(self.speck.get()), denoise=self.denoise.get(),
-                      sharpen=self.sharpen.get(), sauvola=self.sauvola.get())
+                      sharpen=self.sharpen.get(), sauvola=self.sauvola.get(),
+                      remove_blank_pages=bool(self.remove_blank.get()))
         return PipelineSettings(**values)
 
     def set_settings(self, settings: PipelineSettings):
@@ -73,3 +77,4 @@ class SettingsPanel(ctk.CTkFrame):
         for label, field in STAGE_FIELDS.items(): self.stage_vars[label].set(getattr(settings, field))
         self.speck.set(settings.speck_sensitivity); self.denoise.set(settings.denoise)
         self.sharpen.set(settings.sharpen); self.sauvola.set(settings.sauvola)
+        self.remove_blank.set(settings.remove_blank_pages)

@@ -1,26 +1,48 @@
 """Safe content crop and output canvas utilities."""
+from typing import Any
+
 import cv2
 import numpy as np
 
+from . import arrays
 
-def crop_to_content(image: np.ndarray, padding: int = 35) -> np.ndarray:
+
+def crop_to_content(image: Any, padding: int = 35) -> Any:
     """Crop outer blank space without moving a content boundary beyond the source edge."""
-    count, labels, stats, _ = cv2.connectedComponentsWithStats((image < 215).astype(np.uint8), 8)
+    left, top, right, bottom = content_box(image, padding)
+    return image[top:bottom, left:right]
+
+
+def content_box(image: Any, padding: int = 35) -> tuple[int, int, int, int]:
+    """Return the safe crop box (left, top, right, bottom); the full image if nothing is found."""
+    full = (0, 0, image.shape[1], image.shape[0])
+    count, labels, stats = arrays.connected_components(image < 215)
     if count <= 1:
-        return image
-    keep = (stats[:, cv2.CC_STAT_AREA] >= 20).astype(np.uint8)
-    keep[0] = 0
-    coordinates = cv2.findNonZero(keep[labels])
-    if coordinates is None:
-        return image
-    x, y, width, height = cv2.boundingRect(coordinates)
+        return full
+    keep = stats[:, cv2.CC_STAT_AREA] >= 20
+    keep[0] = False
+    bounds = _label_bounds(labels, keep)
+    if bounds is None:
+        return full
+    x, y, width, height = bounds
     # If content is already close to a source margin, retain that full axis.
     # This is deliberately conservative for page numbers, notes, and table rules.
     left = 0 if x <= padding + 2 else max(0, x - padding)
     top = 0 if y <= padding + 2 else max(0, y - padding)
     right = image.shape[1] if x + width >= image.shape[1] - padding - 2 else min(image.shape[1], x + width + padding)
     bottom = image.shape[0] if y + height >= image.shape[0] - padding - 2 else min(image.shape[0], y + height + padding)
-    return image[top:bottom, left:right]
+    return left, top, right, bottom
+
+
+def _label_bounds(labels: Any, keep: np.ndarray) -> tuple[int, int, int, int] | None:
+    """Bounding box (x, y, width, height) of pixels whose label is kept, like cv2.boundingRect."""
+    xp = arrays.xp(labels)
+    mask = arrays.lookup(labels, keep)
+    rows = arrays.to_host(xp.flatnonzero(mask.any(axis=1)))
+    if not len(rows):
+        return None
+    columns = arrays.to_host(xp.flatnonzero(mask.any(axis=0)))
+    return int(columns[0]), int(rows[0]), int(columns[-1] - columns[0] + 1), int(rows[-1] - rows[0] + 1)
 
 
 def center_on_canvas(image: np.ndarray, canvas_size: tuple[int, int], padding: int = 0) -> np.ndarray:

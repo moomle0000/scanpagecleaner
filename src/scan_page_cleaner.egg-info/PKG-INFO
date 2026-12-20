@@ -9,3 +9,5 @@ Requires-Dist: pymupdf>=1.23
 Requires-Dist: img2pdf>=0.5
 Requires-Dist: customtkinter>=5.2
 Requires-Dist: pillow>=10
+Provides-Extra: cuda
+Requires-Dist: cupy-cuda13x[ctk]>=14; extra == "cuda"

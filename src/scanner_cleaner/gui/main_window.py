@@ -60,9 +60,9 @@ class MainWindow(ctk.CTk):
         ctk.CTkButton(nav, text="Preview current page", command=self._preview_page).pack(side="left", padx=10)
         self.zoom_button = ctk.CTkButton(nav, text="Zoom preview", width=110, command=self._toggle_zoom)
         self.zoom_button.pack(side="left", padx=4)
-        self.page_size = ctk.StringVar(value="Original")
+        self.page_size = ctk.StringVar(value="A4")
         ctk.CTkLabel(nav, text="PDF canvas").pack(side="left", padx=(10, 4))
-        ctk.CTkOptionMenu(nav, variable=self.page_size, values=["Original", "Auto (max)", "A4", "Letter"], width=110).pack(side="left")
+        ctk.CTkOptionMenu(nav, variable=self.page_size, values=["A4", "Letter", "Original", "Auto (max)"], width=110).pack(side="left")
         self.progress_panel = ProgressPanel(main, self.start, self.cancel)
         self.progress_panel.grid(row=2, column=0, sticky="ew", padx=8, pady=8)
 
@@ -86,8 +86,8 @@ class MainWindow(ctk.CTk):
         if not self.input_panel.paths: return
         try:
             original = source if source is not None else self.preview.show_source()
-            result, _ = process_page(original.copy(), self.settings_panel.current_settings())
-            self.preview.display(0, original); self.preview.display(1, result)
+            page = process_page(original.copy(), self.settings_panel.current_settings())
+            self.preview.display(0, original); self.preview.display(1, page.image)
         except Exception as error:
             messagebox.showerror("Preview failed", str(error))
 

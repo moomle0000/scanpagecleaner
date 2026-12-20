@@ -45,6 +45,35 @@ class ImagePdfSmokeTests(unittest.TestCase):
             self.assertEqual(len(extracted), 3)
             self.assertTrue(all(read_gray(path).size > 0 for path in extracted))
 
+    def test_parallel_extraction_keeps_page_order(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "many.pdf"
+            document = fitz.open()
+            for page_index in range(11):  # Several render chunks -> worker processes.
+                page = document.new_page(width=200, height=200)
+                page.draw_rect(fitz.Rect(10, 10, 15 + 15 * page_index, 30), fill=(0, 0, 0))
+            document.save(source)
+            document.close()
+
+            extracted = extract_pdf(str(source), str(root / "rendered"), dpi=72)
+            self.assertEqual(len(extracted), 11)
+            ink = [int((read_gray(path) < 128).sum()) for path in extracted]
+            self.assertEqual(ink, sorted(ink))
+            self.assertEqual(len(set(ink)), 11)
+
+    def test_assembly_is_lossless(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            image = np.random.default_rng(3).integers(0, 256, (300, 200), dtype=np.uint8)
+            write_png(root / "page.png", image)
+            output = root / "out.pdf"
+            assemble_pdf([str(root / "page.png")], str(output), "A4")
+            with fitz.open(output) as document:
+                pixmap = fitz.Pixmap(document, document[0].get_images(full=True)[0][0])
+                embedded = np.frombuffer(pixmap.samples, np.uint8).reshape(pixmap.height, pixmap.width)
+                np.testing.assert_array_equal(embedded, image)
+
 
 if __name__ == "__main__":
     unittest.main()

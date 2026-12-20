@@ -23,7 +23,12 @@ src/scanner_cleaner/
 │   ├── background.py
 │   ├── blemish_removal.py
 │   ├── crop.py
+│   ├── page_layout.py                # Blank-page detection, shared orientation, uniform paper canvas
 │   ├── compute.py                    # Hardware detection, backend selection, safe fallback
+│   ├── arrays.py                     # Backend-neutral primitives: NumPy->OpenCV, CuPy->CUDA
+│   ├── cuda_ops.py                   # Optional CuPy ops on GPU-resident pages; must import without CuPy
+│   ├── cuda_kernels.py               # CUDA C kernels replicating OpenCV 5.x arithmetic exactly
+│   ├── resize_tables.py              # OpenCV INTER_AREA/INTER_LINEAR tap tables for CUDA
 │   └── pipeline.py                  # Pure OpenCV/NumPy processing; zero GUI imports
 ├── gui/
 │   ├── worker.py                    # Background batch worker and thread-safe event signals
@@ -40,7 +45,7 @@ tests/                               # Unit and smoke tests for core and I/O
 
 The listed application modules and folders are present. Keep `main.py` as a thin launcher. UI modules may call the core pipeline; the core and I/O layers must not depend on CustomTkinter or any other UI library.
 
-Compute acceleration is optional. OpenCL uses the OpenCV T-API (`cv2.UMat`) when explicitly selected and supported by the installed OpenCV build and graphics driver. Intel/NVIDIA/AMD support depends on a working vendor OpenCL runtime; `opencv-python` alone does not install GPU drivers. CUDA is reported when available but only used when validated CUDA pipeline operations exist. Always retain a correct CPU fallback. `auto` currently selects CPU page-level parallelism because measurements on the reference Intel UHD 630 system showed that to be faster than full-pipeline OpenCL.
+Compute acceleration is optional. OpenCL uses the OpenCV T-API (`cv2.UMat`) when explicitly selected and supported by the installed OpenCV build and graphics driver. Intel/NVIDIA/AMD support depends on a working vendor OpenCL runtime; `opencv-python` alone does not install GPU drivers. CUDA uses optional CuPy (`uv sync --extra cuda`, package `cupy-cuda13x[ctk]`) because `opencv-python` has no CUDA build; `cv2.cuda` is not used. `cuda_ops.self_test()` must pass before CUDA is selected. With CUDA active, `pipeline.process_page` uploads the page once and every stage runs on the CuPy array (stages are written against `core/arrays.py`, so the same code runs on NumPy or CuPy); only compact samples and per-component stats visit the host. CUDA kernels must stay pixel-identical to their OpenCV counterparts: they replicate OpenCV 5.x operation order, FMA usage and rounding (see `cuda_kernels.py`); verify with `tests/test_cuda_kernels.py` and a full CPU-vs-CUDA page comparison after any change. GPU labelling numbers components differently from OpenCV; stage logic must depend only on component stats, never on label numbers. Always retain a correct CPU fallback. `auto` selects validated CUDA when present (measured faster than CPU workers on a Ryzen 7 5800X + RTX 3060 Ti), otherwise CPU page-level parallelism; it never selects OpenCL, which was slower than CPU on the reference Intel UHD 630 system.
 
 ## Clean Code & Maintainability Rules
 
@@ -59,8 +64,9 @@ Compute acceleration is optional. OpenCL uses the OpenCV T-API (`cv2.UMat`) when
 4. Background / shadow normalization.
 5. Scanner edge removal pass 2.
 6. Smart dust cleanup and optional gentle enhancement.
-7. Safe crop and optional uniform PDF canvas.
-8. Assemble and verify a single output PDF.
+7. Safe crop to content (records the crop box and content coverage per page).
+8. Book layout (`core/page_layout.py`, after all pages are processed): drop blank pages (content blocks cover < `blank_page_max_coverage`, default 4%), pick one canvas orientation by majority of source pages (pages are never rotated), and place every page on the paper canvas (A4 default) at one book-wide scale; oversize pages shrink to fit, short content keeps its vertical position.
+9. Assemble and verify a single output PDF.
 
 The default preset is **Songbook / Tables**. Other presets are **Text Document**, **Light Touch**, and **Deep Clean**. Preserve grayscale by default so white text in dark headers and antialiased strokes remain readable. Margin content must not be erased just because it is close to an edge.
 
@@ -72,7 +78,8 @@ The default preset is **Songbook / Tables**. Other presets are **Text Document**
 4. **Vectorized components:** avoid Python loops across all connected-component labels/pixels. Restrict loops to small candidate edge regions where necessary.
 5. **Memory:** process one rendered page at a time and write intermediates to disk; support books of 200+ pages without retaining all rendered pages in memory.
 6. **Testing:** keep tests and CLI headless. Run syntax checks, core/I/O tests, and PDF/image page-count round trips after pipeline/I/O changes. Compare accelerated output numerically with the CPU baseline.
-7. **Compute:** keep hardware detection, backend selection, and fallback in `core/compute.py`; use typed `compute_backend` (`auto`, `opencl`, `cuda`, `cpu`) and `max_workers` settings. Never claim a GPU backend is active unless its operations actually ran. Limit OpenCL batch concurrency when driver contention or fallback state requires it.
+7. **Compute:** keep hardware detection, backend selection, and fallback in `core/compute.py`; use typed `compute_backend` (`auto`, `opencl`, `cuda`, `cpu`) and `max_workers` settings. Never claim a GPU backend is active unless its operations actually ran. Limit OpenCL batch concurrency when driver contention or fallback state requires it; CUDA may use multiple page workers (`compute.page_worker_count`), each on its own CUDA stream.
+8. **PDF I/O:** PyMuPDF is not thread-safe; `extract_pdf` renders in worker processes (entry points need an `if __name__ == "__main__":` guard; a broken pool falls back to serial rendering). `assemble_pdf` embeds PNGs losslessly via `img2pdf`; final pages are written with `write_png(..., compact=True)` because their PNG encoding sets the PDF size.
 
 ## Reference benchmark (synthetic, 2026-12-20)
 
@@ -94,6 +101,13 @@ Launch GUI:
 
 ```powershell
 uv run python main.py
+```
+
+Enable NVIDIA CUDA (optional; needs only the NVIDIA driver):
+
+```powershell
+uv sync --extra cuda
+uv run python main.py --cli "E:\Scans\input.pdf" --backend cuda
 ```
 
 Headless batch:

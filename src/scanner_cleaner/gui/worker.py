@@ -12,8 +12,10 @@ from queue import Queue
 
 import cv2
 
+from scanner_cleaner.core.page_layout import (LAYOUT_STEP, PAPER_SIZES_MM, PageInfo,
+                                              describe_layout, layout_book)
 from scanner_cleaner.core.pipeline import STEP_NAMES, process_page
-from scanner_cleaner.core.compute import active_backend, configure_backend
+from scanner_cleaner.core.compute import active_backend, configure_backend, page_worker_count
 from scanner_cleaner.io.image_io import read_gray, write_png
 from scanner_cleaner.io.pdf_io import assemble_pdf, extract_pdf
 
@@ -29,6 +31,7 @@ class ProcessingWorker(threading.Thread):
         self.events, self.cancel_event = events, cancel_event
         self.active_backend = "CPU"
         self._last_reported_backend = "CPU"
+        self.page_workers = 1
 
     def _send(self, *event) -> None:
         self.events.put(event)
@@ -44,10 +47,11 @@ class ProcessingWorker(threading.Thread):
             self.active_backend = compute.backend
             self._send("compute", compute.backend, compute.device, compute.note)
             paths = self._load_input(temporary)
-            outputs = self._process_pages(paths, temporary, started)
-            count = self._export(outputs)
-            if count != len(paths):
-                raise RuntimeError(f"Page count mismatch: input {len(paths)}, output {count}")
+            outputs, infos = self._process_pages(paths, temporary, started)
+            final_pages = self._layout(outputs, infos, temporary)
+            count = self._export(final_pages)
+            if count != len(final_pages):
+                raise RuntimeError(f"Page count mismatch: expected {len(final_pages)}, output {count}")
             self._preserve_intermediates(temporary)
             self._send("done", self.output, count)
         except InterruptedError:
@@ -68,22 +72,19 @@ class ProcessingWorker(threading.Thread):
             raise ValueError("No input pages were found")
         return paths
 
-    def _process_pages(self, paths: list[str], temporary: str, started: float) -> list[str]:
+    def _process_pages(self, paths: list[str], temporary: str, started: float) -> tuple[list[str], list[PageInfo]]:
         output_dir = os.path.join(temporary, "processed")
         os.makedirs(output_dir)
-        requested_workers = self.settings.max_workers
-        cpu_limit = max(1, os.cpu_count() or 1)
-        workers = min(requested_workers, cpu_limit) if requested_workers else min(4, cpu_limit)
-        workers = min(workers, len(paths))
-        # OpenCV's OpenCL queue and failure fallback are process-global. Keep GPU
-        # execution single-threaded to avoid driver contention and unsafe toggles.
-        if self.active_backend in {"OpenCL", "CUDA"}:
-            workers = 1
+        workers = page_worker_count(self.settings.max_workers, len(paths), self.active_backend)
+        self.page_workers = workers
         cv2.setNumThreads(1 if workers > 1 else 0)
         self._send("compute_workers", workers)
+        # Pages composed onto a paper canvas are re-encoded later; otherwise these are final.
+        final_encoding = self.page_size not in PAPER_SIZES_MM
 
         output_paths = [os.path.join(output_dir, f"page-{index + 1:05d}.png")
                         for index in range(len(paths))]
+        infos: list[PageInfo | None] = [None] * len(paths)
         stage_lock = threading.Lock()
         stage_counts = {name: 0 for name in STEP_NAMES}
         stage_started: set[str] = set()
@@ -104,13 +105,9 @@ class ProcessingWorker(threading.Thread):
         def process_one(index: int) -> int:
             if self._cancelled():
                 raise InterruptedError("Processing cancelled")
-            image = read_gray(paths[index])
-            result, _ = process_page(
-                image, self.settings,
-                report_stage,
-                self._cancelled,
-            )
-            write_png(output_paths[index], result)
+            page = process_page(read_gray(paths[index]), self.settings, report_stage, self._cancelled)
+            write_png(output_paths[index], page.image, compact=final_encoding)
+            infos[index] = page.info
             return index
 
         completed = 0
@@ -143,7 +140,18 @@ class ProcessingWorker(threading.Thread):
                         next_future = executor.submit(process_one, next_index)
                         futures[next_future] = next_index
                         next_index += 1
-        return output_paths
+        return output_paths, infos
+
+    def _layout(self, outputs: list[str], infos: list[PageInfo], temporary: str) -> list[str]:
+        """Drop blank pages and place pages on a uniform paper canvas."""
+        self._send("step", LAYOUT_STEP, "Running")
+        final_pages, layout = layout_book(
+            outputs, infos, os.path.join(temporary, "final"), self.page_size, self.dpi,
+            self.settings.remove_blank_pages, self.settings.blank_page_max_coverage,
+            self.page_workers, self._cancelled)
+        self._send("log", describe_layout(layout, self.page_size))
+        self._send("step", LAYOUT_STEP, "Done")
+        return final_pages
 
     def _export(self, outputs: list[str]) -> int:
         self._send("step", "Export Final PDF", "Running")
@@ -160,7 +168,8 @@ class ProcessingWorker(threading.Thread):
         if retained.exists():
             retained = retained.with_name(retained.name + f"_{int(time.time())}")
         shutil.copytree(os.path.join(temporary, "processed"), retained)
-        source_images = os.path.join(temporary, "source")
-        if os.path.isdir(source_images):
-            shutil.copytree(source_images, retained / "source")
+        for name in ("source", "final"):
+            folder = os.path.join(temporary, name)
+            if os.path.isdir(folder):
+                shutil.copytree(folder, retained / name)
         self._send("log", f"Intermediate page images retained in {retained}")

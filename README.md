@@ -34,7 +34,8 @@ Available presets: **Songbook / Tables** (default), **Text Document**, **Light T
 5. Run scanner-edge cleanup again after normalization.
 6. Remove isolated specks while protecting nearby punctuation; optional denoise/sharpen/adaptive B&W.
 7. Safely crop outer whitespace without trimming content already near source margins.
-8. Assemble and verify one final PDF.
+8. Lay out the book: drop blank pages (content covers < 4% of the page, i.e. ≥ 96% empty; toggle "Remove blank pages" or `--keep-blank-pages`), choose portrait or landscape by majority of pages (pages are never rotated), and place every page on the same **A4** canvas (default; Letter also available) at one book-wide scale so text size stays consistent. Pages too large for that scale shrink to fit; short content keeps its vertical position. Full-width scanner bars near the top/bottom are removed beforehand so they neither count as content nor widen crops.
+9. Assemble and verify one final PDF.
 
 ## Modular layout
 
@@ -45,6 +46,11 @@ src/scanner_cleaner/
   io/                           Unicode-safe image and streaming PDF I/O
   core/                         OpenCV/NumPy pipeline stages (no GUI imports)
     compute.py                  OpenCL/CUDA detection, selection, CPU fallback
+    page_layout.py              Blank pages, orientation vote, uniform A4/Letter canvas
+    arrays.py                   Backend-neutral primitives (NumPy->OpenCV, CuPy->CUDA)
+    cuda_ops.py                 Optional CuPy operations on GPU-resident pages
+    cuda_kernels.py             CUDA C kernels replicating OpenCV 5.x arithmetic
+    resize_tables.py            OpenCV resize tap tables for the CUDA kernels
   gui/                          Window, worker, and focused UI panels
   cli.py                        Headless runner
 tests/                          Core and I/O smoke tests
@@ -59,7 +65,20 @@ uv run python -m compileall -q main.py src tests
 
 ## Performance and compute backends
 
-The GUI exposes **Auto**, **GPU - OpenCL (Intel/NVIDIA/AMD)**, **GPU - CUDA (NVIDIA)**, and **CPU Multi-Core**, plus a worker count (`0` = automatic). The CLI accepts `--backend auto|opencl|cuda|cpu` and `--workers N`. Auto uses bounded CPU page-level parallelism; OpenCL is optional and uses OpenCV `UMat` for supported pixel-heavy stages. Intel, NVIDIA, and AMD OpenCL require a working vendor driver/runtime. CUDA is optional and is used only where the installed OpenCV build has validated CUDA operations. Unsupported devices, driver failures, and OpenCL errors fall back to CPU.
+The GUI exposes **Auto**, **GPU - OpenCL (Intel/NVIDIA/AMD)**, **GPU - CUDA (NVIDIA)**, and **CPU Multi-Core**, plus a worker count (`0` = automatic). The CLI accepts `--backend auto|opencl|cuda|cpu` and `--workers N`. Unsupported devices, driver failures, and GPU errors fall back to CPU.
+
+**NVIDIA CUDA.** The standard `opencv-python` wheel has no CUDA support, so CUDA runs through [CuPy](https://cupy.dev/). Install it once (it bundles the CUDA 13 runtime and NVRTC; only a current NVIDIA driver is required):
+
+```powershell
+uv sync --extra cuda
+uv run python main.py --cli "E:\Scans\Book.pdf" --backend cuda
+```
+
+On CUDA each page is **GPU-resident**: it is uploaded once, every stage runs on the GPU (cubic deskew rotation, projection-angle search, connected-component labelling and stats, label masks, speck dilation, INTER_AREA/INTER_LINEAR resizes, background division, crop bounds), and the finished page is downloaded once. Only tiny arrays touch the CPU: the 900 px deskew sample (Otsu, plus the occasional Hough fallback), the 500 px background estimate (dilate/median), and per-component stats. Each page worker uses its own CUDA stream. The kernels replicate OpenCV 5.x arithmetic (operation order, FMA use, rounding), are self-tested before selection, and produce **pixel-identical** output to the CPU path. A CUDA error reprocesses that page on CPU. **Auto** selects CUDA when a validated NVIDIA GPU is present, otherwise bounded CPU page parallelism; it never picks OpenCL, which was measured slower than CPU workers. OpenCL uses OpenCV `UMat` for background normalization and stays single-worker.
+
+PDF rendering (MuPDF) and PNG encoding are CPU-only work. Rendering therefore runs in parallel worker processes (PyMuPDF is not thread-safe), and the final PDF embeds the processed PNGs losslessly via `img2pdf` without re-compression. In Windows Task Manager, CUDA work appears under the GPU's **Cuda**/**Compute** engine graph, not the default **3D** graph.
+
+Real-book benchmark (2026-12-20): AMD Ryzen 7 5800X (8C/16T), NVIDIA GeForce RTX 3060 Ti (driver 617.42), OpenCV 5.1.0, CuPy 14.3.0; a 164-page scanned book rendered at 250 DPI (2067×2924 px), full CLI run including extraction and export. Before this work (CPU-side labelling, serial rendering, PyMuPDF export): 68.0 s with CUDA × 4 workers. Now: CUDA × 16 workers **17.4 s**, CUDA × 4 workers 19.1 s, CPU × 16 workers 24.5 s; all 164 output pages identical between CUDA and CPU (102 MB PDF). Phases (CUDA × 4): extraction 6.3 s, page processing 7.3 s (45 ms/page; GPU stage time ~47 ms/page vs ~440 ms/page single-threaded CPU), PDF assembly 2.5 s.
 
 Reference repeat benchmark (2026-12-20): Intel Core i3-9100 (4 cores), Intel UHD Graphics 630/OpenCL 3.0, OpenCV 5.1.0; two runs per setting on 10 synthetic 2125×2750 grayscale table pages. Sequential CPU (OpenCV default 4 threads): **18.774 s (1877.4 ms/page)**; 2 CPU page workers (OpenCV 1 thread): **15.497 s (1549.7 ms/page)**; 4 CPU page workers: **13.855 s (1385.5 ms/page)**; OpenCL single worker: **21.489 s (2148.9 ms/page)**; Auto with 4 CPU workers: **13.018 s (1301.8 ms/page)**. Auto measured **1.44× sequential throughput** (0.77 vs 0.53 pages/s); OpenCL was slower overall. CPU outputs were pixel-identical; OpenCL was very close (MAE 0.0013, max difference 2, PSNR 74.91 dB). One earlier four-process run reached 10.73 s but startup and run variation were significant. The benchmark uses synthetic pages because no sample scans are included in this repository, so profile actual books before drawing broader conclusions. Deskew/Hough detection dominated at about 1.33 s/page; PDF extraction was about 20 ms/page and PNG saving about 22 ms/page.
 
