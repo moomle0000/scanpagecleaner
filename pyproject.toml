@@ -1,0 +1,26 @@
+[project]
+name = "scan-page-cleaner"
+version = "1.0.0"
+description = "Geometry-safe scanned book cleanup and PDF assembly"
+requires-python = ">=3.10,<3.15"
+dependencies = [
+  "opencv-python>=4.8",
+  "numpy>=1.24",
+  "pymupdf>=1.23",
+  "img2pdf>=0.5",
+  "customtkinter>=5.2",
+  "pillow>=10",
+]
+
+[project.scripts]
+scan-page-cleaner = "scanner_cleaner.gui.main:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]

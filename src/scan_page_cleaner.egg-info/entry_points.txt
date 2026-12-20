@@ -1,0 +1,2 @@
+[console_scripts]
+scan-page-cleaner = scanner_cleaner.gui.main:main
